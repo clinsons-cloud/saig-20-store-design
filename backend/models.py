@@ -8,7 +8,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 BASE = 'https://llm.markyin.com/v1'
 TEXT = 'qwen3.8-flash'
 IMAGE = 'qwen-image-3.0-pro'

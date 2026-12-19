@@ -1,7 +1,7 @@
 """从本单的设计源稿提取可编辑样例和原始提示词。"""
 from xml.etree import ElementTree
-from storage import ROOT, MEDIA, SOURCES, SAMPLE_IDS, PHOTO_NAMES
-from models import SHOTS, IMAGE, TEXT, model_config
+from .storage import ROOT, MEDIA, SOURCES, SAMPLE_IDS, PHOTO_NAMES
+from .models import SHOTS, IMAGE, TEXT, model_config
 
 def original(index):
     root=ElementTree.parse(SOURCES[index]).getroot()

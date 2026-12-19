@@ -3,10 +3,10 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from catalog import example
-import models
-from storage import Store, Conflict, photo_bytes
-from server import Studio
+from backend.catalog import example
+from backend import models
+from backend.storage import Store, Conflict, photo_bytes
+from backend.server import Studio
 
 class Tests(unittest.TestCase):
     def setUp(self):
@@ -45,13 +45,13 @@ class Tests(unittest.TestCase):
 
     def test_local_address_rejected(self):
         for url in ['http://localhost', 'https://127.0.0.1/','https://localhost/']:
-            with patch('models.api',return_value={'data':[{'url':url}]}):
+            with patch('backend.models.api',return_value={'data':[{'url':url}]}):
                 with self.assertRaises(models.GenerationError):
                     models.create_photo('test')
 
     def test_menu_matches_source(self):
         answer={'items':[{'name':'鱼籽面','price':'17','unit':'碗'}]}
-        with patch('models.api',return_value={'choices':[{'message':{'content':json.dumps(answer)}}]}):
+        with patch('backend.models.api',return_value={'choices':[{'message':{'content':json.dumps(answer)}}]}):
             for row in ['鱼籽面 -17元/碗','鱼籽面 17元/4碗','鱼籽面 17元/份','鱼籽面 19元/碗，牛肉面 17元/碗']:
                 with self.subTest(row=row), self.assertRaises(models.GenerationError):
                     models.create_copy(row,'鱼籽面','menu')
@@ -59,7 +59,7 @@ class Tests(unittest.TestCase):
                 self.assertEqual(models.create_copy(row,'鱼籽面','menu'),answer)
 
     def test_reply_checks(self):
-        with patch('models.api',return_value={'choices':[{'message':{'content':json.dumps(
+        with patch('backend.models.api',return_value={'choices':[{'message':{'content':json.dumps(
                 {'items':[{'name':'面','price':'32','unit':'碗'}]},ensure_ascii=False)}}]}):
             with self.assertRaises(models.GenerationError):
                 models.create_copy('面 12 元/碗','面','menu')

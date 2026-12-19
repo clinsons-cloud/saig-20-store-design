@@ -9,7 +9,7 @@ import sqlite3
 from uuid import uuid4
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 MEDIA = ROOT / '03_源文件' / 'AI原图'
 PHOTO_FILES = sorted(MEDIA.glob('*.png'))
 SAMPLES = [ROOT/'01_印刷'/name for name in ['A2_过早.png','A2_拌面.png','A4_菜单.png']]

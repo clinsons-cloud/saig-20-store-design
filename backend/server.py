@@ -15,12 +15,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 import webbrowser
 
-from catalog import catalog
-from mobile import qr, local_networks
-from models import TEXT, IMAGE, CAUTION, create_copy, create_photo, image_prompt, GenerationError
-from storage import ROOT, Store, Conflict, KINDS, SOURCES, SAMPLES, verify_text
+from .catalog import catalog
+from .mobile import qr, local_networks
+from .models import TEXT, IMAGE, CAUTION, create_copy, create_photo, image_prompt, GenerationError
+from .storage import ROOT, Store, Conflict, KINDS, SOURCES, SAMPLES, verify_text
 
-PUBLIC = {p.name:p for p in (ROOT/'studio').iterdir() if p.is_file() and p.suffix in {'.js','.html','.svg','.css'}}
+PUBLIC = {p.name:p for p in (ROOT/'frontend').iterdir() if p.is_file() and p.suffix in {'.js','.html','.svg','.css'}}
+REVISION = os.getenv('STUDIO_REVISION','')
+VERSION = REVISION[:12] if re.fullmatch('[0-9a-f]{40}',REVISION) else '本地开发版'
 MAX_PHOTO = 12*1024*1024
 PAIR_TTL = 180
 SESSION_TTL = 8*3600
@@ -197,7 +199,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/works':
                 return self.send(store.list_works())
             if path=='/api/admin':
-                return self.send(dict(**store.stats(),lan=bool(studio.mobile),busy=studio.model.locked()))
+                return self.send(dict(**store.stats(),version=VERSION,lan=bool(studio.mobile),busy=studio.model.locked()))
             match=re.fullmatch(r'/api/work/([a-f0-9]{32})/(\d{1,8})',path)
             if match:
                 return self.send(store.load(match[1],int(match[2])))
@@ -253,7 +255,8 @@ if __name__=='__main__':
     except OSError:
         raise SystemExit('端口已被占用，请核对是否已启动，或指定其他 --port')
     address=f'http://127.0.0.1:{app.port}/'
-    app.events('服务启动','SQLite 已连接')
+    app.events('服务启动','SQLite 已连接 · '+VERSION)
+    print('20 号 ·',VERSION,'· 前端 frontend · 后端 backend · SQLite 已连接',flush=True)
     print('门店海报和图文系统',address,'按 Ctrl+C 停止',flush=True)
     if args.open:
         webbrowser.open(address)

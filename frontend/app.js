@@ -406,7 +406,7 @@ async function admin() {
   const stats=await api('admin')
   $('#admin').innerHTML=`<div class="row"><h1>管理后台</h1><button class="border" id="reload">${icon('refresh')}刷新</button></div>
     <div class="metrics">${['作品','保存版本','新增配图'].map((title,i)=>`<div class="box"><small>${title}</small><b>${stats.counts[i]}</b></div>`).join('')}</div>
-    <div class="box"><h3>服务状态</h3><p class="note"><b class="good">SQLite 已连接</b>　·　${stats.lan?'已开启同网配对服务':'仅本机使用'}　·　${config.modelReady?(stats.busy?'正在生成':'赛事模型已配置'):'未配置赛事密钥'}</p>
+    <div class="box"><h3>服务状态</h3><p class="note"><b class="good">SQLite 已连接</b>　·　版本 ${esc(stats.version)}　·　${stats.lan?'已开启同网配对服务':'仅本机使用'}　·　${config.modelReady?(stats.busy?'正在生成':'赛事模型已配置'):'未配置赛事密钥'}</p>
     <p>文案　${esc(config.textModel)}　　配图　${esc(config.imageModel)}</p></div>
     <div class="box"><h3>近期操作</h3>${stats.events.map(e=>`<div class="record"><span>${esc(e.created)}</span><b>${esc(e.action)}</b><span>${esc(e.result)}</span></div>`).join('')}</div>`
   $('#reload').onclick=()=>admin().catch(warn)
