@@ -163,10 +163,18 @@ class Store:
 
     def list_works(self):
         with self.connect() as db:
-            return [dict(r) for r in db.execute('''SELECT id,label,page,version,created,
-                     json_extract(body,'$.pages['||page||'].photo') AS photo
+            rows=db.execute('''SELECT id,label,page,version,created,body
                      FROM works JOIN (SELECT id,max(version) AS version FROM works GROUP BY id)
-                     USING(id,version) ORDER BY works.rowid DESC''')]
+                     USING(id,version) ORDER BY works.rowid DESC''')
+            origins={p[0]:p[1] for p in db.execute('SELECT id,origin FROM photos')}
+            works=[]
+            for row in rows:
+                record=dict(row)
+                book=json.loads(record.pop('body'))
+                key=book['pages'][row['page']]['photo']
+                record.update(photo=key,origin=origins.get(key,'AI 生成'),preview=book)
+                works.append(record)
+            return works
 
     def load(self,key,version):
         with self.connect() as db:

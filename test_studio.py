@@ -26,6 +26,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(reopened.load(saved['id'],2)['book']['pages'][0]['title'],'试做新品')
         self.assertEqual(reopened.load(saved['id'],1)['book']['pages'][0]['title'],'鱼籽炸酱面')
         self.assertEqual(reopened.list_works()[0]['version'],2)
+        self.assertEqual(reopened.list_works()[0]['preview']['pages'][0]['title'],'试做新品')
 
     def test_invalid_input(self):
         with self.assertRaises(ValueError):
@@ -47,6 +48,15 @@ class Tests(unittest.TestCase):
             with patch('models.api',return_value={'data':[{'url':url}]}):
                 with self.assertRaises(models.GenerationError):
                     models.create_photo('test')
+
+    def test_menu_matches_source(self):
+        answer={'items':[{'name':'鱼籽面','price':'17','unit':'碗'}]}
+        with patch('models.api',return_value={'choices':[{'message':{'content':json.dumps(answer)}}]}):
+            for row in ['鱼籽面 -17元/碗','鱼籽面 17元/4碗','鱼籽面 17元/份','鱼籽面 19元/碗，牛肉面 17元/碗']:
+                with self.subTest(row=row), self.assertRaises(models.GenerationError):
+                    models.create_copy(row,'鱼籽面','menu')
+            for row in ['鱼籽面 17元/碗','鱼籽面，￥17 / 碗','鱼籽面卖17元一碗']:
+                self.assertEqual(models.create_copy(row,'鱼籽面','menu'),answer)
 
     def test_reply_checks(self):
         with patch('models.api',return_value={'choices':[{'message':{'content':json.dumps(
