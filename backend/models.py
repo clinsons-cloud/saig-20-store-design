@@ -1,6 +1,8 @@
 """赛事模型。只把用户主动提交的文字发送给固定的赛事接口。"""
 import ipaddress
 import json
+import os
+import stat
 from pathlib import Path
 import re
 import socket
@@ -27,12 +29,47 @@ CAUTION = re.compile(r'最正宗|最美味|最好吃|第一|顶级|极品|国家
 class GenerationError(Exception):
     pass
 
-def model_config():
+def prepare_config():
+    """Git 不保留 0600。只收紧本用户普通配置文件的权限，拒绝链接。"""
     path = ROOT / '.env'
-    if not path.is_file() or path.is_symlink() or path.stat().st_mode & 0o077:
+    template = ROOT / '.env.example'
+    if not path.exists() and template.is_file() and not template.is_symlink():
+        try:
+            sample = template.read_bytes()
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as f:
+                f.write(sample)
+        except FileExistsError:
+            pass
+        except OSError:
+            print('未能创建 .env，请检查部署目录的写入权限')
+    model_config(secure_download=True)
+    return bool(model_config())
+
+def model_config(*, secure_download=False):
+    managed = os.environ.get('SAIG_API_KEY', '')
+    if managed and not secure_download:
+        return managed if re.fullmatch(r'[\x21-\x7e]{8,512}', managed) else ''
+    path = ROOT / '.env'
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return ''
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'r', encoding='utf-8-sig') as f:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
+                    info.st_uid != os.geteuid() or info.st_size > 16384):
+                return ''
+            if info.st_mode & 0o077:
+                if not secure_download:
+                    return ''
+                os.fchmod(fd, 0o600)
+                if os.fstat(fd).st_mode & 0o077:
+                    return ''
+            lines = f.read().splitlines()
+    except (OSError, UnicodeError):
         return ''
     fields = {}
-    for line in path.read_text('utf-8-sig').splitlines():
+    for line in lines:
         key, sep, value = line.partition('=')
         if sep:
             fields[key.strip()] = value.strip().strip('\'"')

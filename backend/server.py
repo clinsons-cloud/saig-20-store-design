@@ -17,7 +17,7 @@ import webbrowser
 
 from .catalog import catalog
 from .mobile import qr, local_networks
-from .models import TEXT, IMAGE, CAUTION, create_copy, create_photo, image_prompt, GenerationError
+from .models import TEXT, IMAGE, CAUTION, prepare_config, create_copy, create_photo, image_prompt, GenerationError
 from .storage import ROOT, Store, Conflict, KINDS, SOURCES, SAMPLES, verify_text
 
 PUBLIC = {p.name:p for p in (ROOT/'frontend').iterdir() if p.is_file() and p.suffix in {'.js','.html','.svg','.css'}}
@@ -249,6 +249,7 @@ if __name__=='__main__':
     parser.add_argument('--data',type=Path,default=ROOT/'data')
     args=parser.parse_args()
     os.umask(0o077)
+    ready=prepare_config()
     app=Studio(args.data,args.port)
     try:
         http=serve_at(app,'127.0.0.1')
@@ -257,6 +258,9 @@ if __name__=='__main__':
     address=f'http://127.0.0.1:{app.port}/'
     app.events('服务启动','SQLite 已连接 · '+VERSION)
     print('20 号 ·',VERSION,'· 前端 frontend · 后端 backend · SQLite 已连接',flush=True)
+    source = '服务环境' if os.environ.get('SAIG_API_KEY') else '项目 .env'
+    print(f'已读取{source} · 赛事文案和配图已配置' if ready else
+          '尚未配置赛事密钥 · 可直接编辑、保存和导出', flush=True)
     print('门店海报和图文系统',address,'按 Ctrl+C 停止',flush=True)
     if args.open:
         webbrowser.open(address)

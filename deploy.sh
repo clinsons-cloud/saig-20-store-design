@@ -8,8 +8,16 @@ else
   python_bin=python3
 fi
 if ! "$python_bin" -B -c 'import sys, PIL; assert sys.version_info >= (3,9) and (10,3) <= tuple(map(int, PIL.__version__.split(".")[:2])) < (13,0)' 2>/dev/null; then
-  echo '需要 Python 3.9+ 和 Pillow。请按 DEPLOY.md 安装项目依赖后重试。' >&2
-  exit 1
+  if ! python3 -B -c 'import sys; assert sys.version_info >= (3,9)' 2>/dev/null; then
+    echo '请先安装 Python 3.9 或更高版本。' >&2
+    exit 1
+  fi
+  echo '正在为本系统安装图片处理依赖，仅写入项目虚拟环境。'
+  if ! test -x .venv/bin/python3; then
+    python3 -m venv .venv
+  fi
+  python_bin=.venv/bin/python3
+  "$python_bin" -m pip install --only-binary=:all: --disable-pip-version-check -r requirements.txt
 fi
 STUDIO_REVISION=''
 if test -d .git && command -v git >/dev/null; then

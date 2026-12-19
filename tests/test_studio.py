@@ -1,4 +1,7 @@
 import json
+import os
+from pathlib import Path
+import secrets
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -7,6 +10,61 @@ from backend.catalog import example
 from backend import models
 from backend.storage import Store, Conflict, photo_bytes
 from backend.server import Studio
+
+class DownloadedConfigTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        change = patch.object(models, 'ROOT', self.root)
+        change.start()
+        self.addCleanup(change.stop)
+        self.file = self.root / '.env'
+        isolated = patch.dict(os.environ, {'SAIG_API_KEY': ''})
+        isolated.start()
+        self.addCleanup(isolated.stop)
+
+    def test_downloaded_environment(self):
+        contents = 'SAIG_API_KEY=' + secrets.token_hex(16) + '\n'
+        self.file.write_text(contents)
+        self.file.chmod(0o644)
+        self.assertFalse(models.model_config())
+        self.assertTrue(models.prepare_config())
+        self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
+        self.assertTrue(self.file.read_text() == contents)
+        self.assertTrue(models.model_config())
+
+    def test_no_environment_keeps_manual_mode(self):
+        self.assertFalse(models.prepare_config())
+        self.assertFalse(self.file.exists())
+
+    def test_first_start_installs_blank_settings_only(self):
+        example = self.root / '.env.example'
+        example.write_text('SAIG_API_KEY=\n')
+        self.assertFalse(models.prepare_config())
+        self.assertEqual(self.file.read_bytes(), example.read_bytes())
+        self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
+
+    def test_managed_host_does_not_write_credentials(self):
+        value = secrets.token_hex(16)
+        with patch.dict(os.environ, {'SAIG_API_KEY': value}):
+            self.assertTrue(models.prepare_config())
+            self.assertTrue(models.model_config() == value)
+            self.assertFalse(self.file.exists())
+        self.assertFalse(models.model_config())
+
+    def test_never_chmod_a_link(self):
+        other = self.root / 'other'
+        other.write_text('SAIG_API_KEY=' + secrets.token_hex(16))
+        other.chmod(0o644)
+        self.file.symlink_to(other)
+        self.assertFalse(models.prepare_config())
+        self.assertEqual(other.stat().st_mode & 0o777, 0o644)
+        self.file.unlink()
+        os.link(other, self.file)
+        self.assertFalse(models.prepare_config())
+        self.assertEqual(other.stat().st_mode & 0o777, 0o644)
+
 
 class Tests(unittest.TestCase):
     def setUp(self):
