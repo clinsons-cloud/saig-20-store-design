@@ -1,4 +1,4 @@
-"""门店海报和图文系统。Python 3.9+，单店本机服务。"""
+"""门店海报和图文系统。Python 3.9+，本机门店或独立的 HTTPS 演示工作区。"""
 import argparse
 import ipaddress
 import json
@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 import webbrowser
 
 from .catalog import catalog
+from .cloud import Site
 from .mobile import qr, local_networks
 from .models import TEXT, IMAGE, CAUTION, prepare_config, create_copy, create_photo, image_prompt, GenerationError
 from .storage import ROOT, Store, Conflict, KINDS, SOURCES, SAMPLES, verify_text
@@ -28,8 +29,9 @@ PAIR_TTL = 180
 SESSION_TTL = 8*3600
 
 class Studio:
-    def __init__(self, folder, port):
+    def __init__(self, folder, port, public_url=None):
         self.store=Store(folder)
+        self.cloud=Site(public_url,self.store) if public_url else None
         self.port=port
         self.model=threading.Lock()
         self.lock=threading.RLock()
@@ -74,7 +76,7 @@ class Studio:
             self.sessions[token]=time.monotonic()+SESSION_TTL
             return token
 
-    def generate(self, payload):
+    def generate(self, payload, store):
         kind=payload.get('kind')
         dish=payload.get('dish')
         brief=payload.get('brief')
@@ -89,16 +91,21 @@ class Studio:
         if not self.model.acquire(blocking=False):
             raise Conflict('已有一项生成正在处理，请等它结束后再试')
         try:
-            self.events('请求模型',model)
+            if self.cloud:
+                if kind=='image':
+                    self.cloud.consume('image',store.path.parent.name,2,8)
+                else:
+                    self.cloud.consume('copy',store.path.parent.name,12,60)
+            store.log('请求模型',model)
             if kind=='image':
                 prompt=image_prompt(dish,shot,brief)
-                result=self.store.add_photo(create_photo(prompt),'AI 生成',prompt)
+                result=store.add_photo(create_photo(prompt),'AI 生成',prompt)
             else:
                 result=create_copy(brief,dish,kind)
-            self.events('生成完成',model)
+            store.log('生成完成',model)
             return result
         except (GenerationError,ValueError) as exc:
-            self.events('生成失败',str(exc))
+            store.log('生成失败',str(exc))
             raise
         finally:
             self.model.release()
@@ -123,7 +130,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Cache-Control','private, max-age=3600' if cache else 'no-store')
         self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
         self.send_header('Referrer-Policy','no-referrer')
-        if session:
+        if session and self.server.studio.cloud:
+            self.send_header('Set-Cookie',session)
+        elif session:
             self.send_header('Set-Cookie',f'studio20={session}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_TTL}')
         self.end_headers()
         self.wfile.write(data)
@@ -148,7 +157,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.dispatch()
         except PermissionError:
-            self.send({'error':'请在电脑点击手机图标，扫描新的配对码'},status=403)
+            msg='请刷新页面并允许本站使用 Cookie' if self.server.studio.cloud else '请在电脑点击手机图标，扫描新的配对码'
+            self.send({'error':msg},status=403)
         except KeyError:
             self.send({'error':'找不到这项内容'},status=404)
         except Conflict as err:
@@ -174,19 +184,30 @@ class Handler(BaseHTTPRequestHandler):
         local=self.server.network is None
         if not local and ipaddress.ip_address(self.client_address[0]) not in self.server.network:
             raise PermissionError()
-        if host not in {f'{h}:{studio.port}' for h in studio.hosts}:
-            raise PermissionError()
-        if not local and host!=f'{self.server.server_address[0]}:{studio.port}':
-            raise PermissionError()
         path=urlsplit(self.path).path
         post=self.command=='POST'
-        if post and (self.headers.get('Origin','http://'+host)!='http://'+host or
-                     self.headers.get('X-Studio')!='20'):
+        if studio.cloud:
+            studio.cloud.check(self.headers,post)
+            if path in ('/api/activate','/api/revoke','/api/pair'):
+                raise PermissionError()
+        else:
+            if host not in {f'{h}:{studio.port}' for h in studio.hosts}:
+                raise PermissionError()
+            if not local and host!=f'{self.server.server_address[0]}:{studio.port}':
+                raise PermissionError()
+            if post and self.headers.get('Origin','http://'+host)!='http://'+host:
+                raise PermissionError()
+        if post and self.headers.get('X-Studio')!='20':
             raise PermissionError()
         if not post and (path=='/' or path[1:] in PUBLIC):
             file=PUBLIC[path[1:] or 'index.html']
             return self.send(file.read_bytes(),mimetypes.guess_type(file.name)[0] or 'text/plain')
-        if not local:
+        session=None
+        if studio.cloud:
+            if not path.startswith(('/api/','/sample/','/photo/','/thumb/')):
+                raise KeyError()
+            store,session=studio.cloud.workspace(self.headers,not post and path=='/api/studio',post)
+        elif not local:
             if post and path=='/api/pair':
                 token=studio.auth(self.request_data().get('code'))
                 return self.send({'ok':True},session=token)
@@ -195,7 +216,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise PermissionError()
         if not post:
             if path=='/api/studio':
-                return self.send(dict(**catalog(),local=local,photos=store.photos()))
+                return self.send(dict(**catalog(),local=local and not studio.cloud,cloud=bool(studio.cloud),
+                                      photos=store.photos()),session=session)
             if path=='/api/works':
                 return self.send(store.list_works())
             if path=='/api/admin':
@@ -216,12 +238,14 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/photo':
             if self.headers.get('X-Rights')!='owned':
                 raise ValueError('请先确认照片有使用授权')
+            if studio.cloud:
+                studio.cloud.consume('upload',store.path.parent.name,10,60)
             return self.send(store.add_photo(self.request_data(MAX_PHOTO),'自有照片'))
         request=self.request_data()
         if path=='/api/works':
             return self.send(store.save(request))
         if path=='/api/generate':
-            return self.send(studio.generate(request))
+            return self.send(studio.generate(request,store))
         if path=='/api/log':
             event=request.get('action')
             if event not in ('导出 PNG','导出 SVG','导出印刷 PDF','导出六图包','应用文案','采用配图','提取菜单'):
@@ -247,15 +271,16 @@ if __name__=='__main__':
     parser.add_argument('--port',type=int,default=8720)
     parser.add_argument('--open',action='store_true')
     parser.add_argument('--data',type=Path,default=ROOT/'data')
+    parser.add_argument('--public-url',help='仅用于回环地址后的 HTTPS 反向代理，如 https://example.com/20/')
     args=parser.parse_args()
     os.umask(0o077)
     ready=prepare_config()
-    app=Studio(args.data,args.port)
+    app=Studio(args.data,args.port,args.public_url)
     try:
         http=serve_at(app,'127.0.0.1')
     except OSError:
         raise SystemExit('端口已被占用，请核对是否已启动，或指定其他 --port')
-    address=f'http://127.0.0.1:{app.port}/'
+    address=args.public_url or f'http://127.0.0.1:{app.port}/'
     app.events('服务启动','SQLite 已连接 · '+VERSION)
     print('20 号 ·',VERSION,'· 前端 frontend · 后端 backend · SQLite 已连接',flush=True)
     source = '服务环境' if os.environ.get('SAIG_API_KEY') else '项目 .env'

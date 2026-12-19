@@ -22,7 +22,7 @@ export function creator(ctx) {
   const initial=menu?book.items.map(item=>item.name+' '+item.price+'元/'+item.unit).join('\n'):
     image?'':book.brand+'，武汉街头过早。突出招牌菜的口感，邀请街坊来吃。'
   const shot=Math.max(0,config.photoNames.findIndex((_,i)=>page().photo==='p'+i))
-  const state=config.modelReady?'':'本机尚未配置赛事模型，可继续手工编辑和使用原图。'
+  const state=config.modelReady?'':'服务端尚未配置赛事模型，可继续手工编辑和使用原图。'
   dialog(title,`
     ${menu?'':`<label class="field"><span>主推菜品</span><input id="dish" value="${esc(subject)}" maxlength="32"></label>`}
     ${image?`<label class="field"><span>镜头</span><select id="shot">${config.photoNames.map((label,i)=>`<option value="${i}" ${shot===i?'selected':''}>${label}</option>`).join('')}</select></label>
@@ -38,7 +38,7 @@ export function creator(ctx) {
     const choose=()=>{
       const idx=+$('#shot').value
       $('#direction').textContent=config.shots[idx]
-      $('#reference').src='/thumb/p'+idx
+      $('#reference').src='./thumb/p'+idx
       $('#originalPrompt').textContent=config.originals[idx]
     }
     $('#shot').onchange=choose
@@ -59,7 +59,7 @@ export function creator(ctx) {
     try {
       const value=local ? parseMenu(brief) : await api('generate',{kind:mode,brief,dish,shot:image?+$('#shot').value:0})
       let show
-      if(image) show=`<img class="original" alt="生成结果" src="/photo/${value.id}"><p class="note">AI 生成 · 图片已入库，请核对实物外观</p>`
+      if(image) show=`<img class="original" alt="生成结果" src="./photo/${value.id}"><p class="note">AI 生成 · 图片已入库，请核对实物外观</p>`
       else {
         let text
         if(menu) text=value.items.map(r=>r.name+'　'+r.price+'元/'+r.unit).join('\n')

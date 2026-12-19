@@ -12,7 +12,7 @@ function dataURI(blob) {
   })
 }
 async function source(book,i,origin,bleed) {
-  const res=await fetch('/photo/'+book.pages[i].photo)
+  const res=await fetch('./photo/'+book.pages[i].photo)
   if (!res.ok) throw new Error('照片读取失败，请检查设备连接')
   const encodedImage=await dataURI(await res.blob())
   return render(book,i,encodedImage,origin,bleed)

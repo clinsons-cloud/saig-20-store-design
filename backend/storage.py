@@ -1,4 +1,4 @@
-"""作品、版本、图片和运行记录。数据库只保存在启动电脑。"""
+"""作品、版本、图片和运行记录。每个工作区使用独立的 SQLite 文件。"""
 from contextlib import contextmanager
 import hashlib
 import io
@@ -91,12 +91,18 @@ def verify_document(book, allowed):
             raise ValueError('请填写 0 至 999.99 的单价，最多两位小数')
 
 class Store:
-    def __init__(self, folder):
+    def __init__(self, folder, images=None):
         self.path = Path(folder)/'studio.sqlite3'
+        if images is not None and self.path.is_file():
+            self.images=images
+            return
         self.path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
         with self.connect() as db:
             db.executescript(DDL)
         self.path.chmod(0o600)
+        if images is not None:
+            self.images=images
+            return
         self.images={}
         for key,path in list(zip(SAMPLE_IDS,PHOTO_FILES))+[('t'+str(i),p) for i,p in enumerate(SAMPLES)]:
             with Image.open(path) as im:

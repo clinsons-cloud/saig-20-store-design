@@ -34,8 +34,10 @@ async function api(path,data,photo=false) {
     body:photo?data:JSON.stringify(data)
   }
   let res
-  try { res=await fetch('/api/'+path,options) }
+  try { res=await fetch('./api/'+path,options) }
   catch { throw new Error('连接中断，请检查服务和 Wi-Fi') }
+  if(res.status===429) throw new Error('操作较频繁，请稍后再试')
+  if(res.status===413) throw new Error('请选择 12 MB 以内的图片')
   const result=await res.json()
   if(!res.ok) throw new Error(result.error||'请求失败')
   return result
@@ -86,8 +88,8 @@ function resize() {
 const readyPhotos=new Set()
 function redraw() {
   const id=page().photo
-  const previewURL='/thumb/'+id
-  const highResURL='/photo/'+id
+  const previewURL='./thumb/'+id
+  const highResURL='./photo/'+id
   const showing=readyPhotos.has(id)
   $('#paper').innerHTML=render(book,current,showing?highResURL:previewURL,origin(current))
   const node=$('#paper image')
@@ -97,7 +99,7 @@ function redraw() {
     image.decode().then(()=>{
       readyPhotos.add(id)
       if(node.isConnected) node.setAttributeNS('http://www.w3.org/1999/xlink','href',highResURL)
-    }).catch(()=>{if(node.isConnected) message('原图加载失败，请检查本机服务连接')})
+    }).catch(()=>{if(node.isConnected) message('原图加载失败，请检查服务连接')})
   }
   $('#undo').disabled=!previous.length
   $('#redo').disabled=!future.length
@@ -106,7 +108,7 @@ function redraw() {
   $('#feedback').className='error'
 }
 function preview() {
-  dialog(layoutNames[current],`<div class="preview">${render(book,current,'/photo/'+page().photo,origin(current),false,'zoom')}</div>`,'previewbox')
+  dialog(layoutNames[current],`<div class="preview">${render(book,current,'./photo/'+page().photo,origin(current),false,'zoom')}</div>`,'previewbox')
 }
 function snapshot() { return {state:clone(book),index:current} }
 function remember() {
@@ -141,7 +143,7 @@ function templates() {
     const group=i<2?'poster':kind(i)
     if(filter!=='all' && group!==filter) return ''
     return `<button class="tile ${i===current?'active':''}" data-index="${i}" data-type="${group}" aria-pressed="${i===current}">
-      <span class="thumb"><img alt="" src="/thumb/t${i}"></span><strong>${label}</strong></button>`
+      <span class="thumb"><img alt="" src="./thumb/t${i}"></span><strong>${label}</strong></button>`
   }).join('')
   $$('#filters button').forEach(b=>b.classList.toggle('active',b.dataset.filter===filter))
 }
@@ -160,7 +162,7 @@ function photoPanel() {
   return `<hr>${row('菜品配图',`<button id="generatePhoto">${icon('spark')}生成配图</button>`)}
     <div class="photos">${choices.map(({name,id})=>
      `<button data-photo="${id}" aria-label="${name}" class="photo ${page().photo===id?'active':''}">
-       <img src="/thumb/${id}" loading="lazy" alt="${name}"></button>`).join('')}
+       <img src="./thumb/${id}" loading="lazy" alt="${name}"></button>`).join('')}
      <button class="photo add" id="upload">${icon('plus')}上传</button></div>`
 }
 function prices() {
@@ -204,10 +206,10 @@ function refresh() {
 }
 function sample() {
   const png=current<3?'png':'jpg'
-  dialog('原版样例',`<img class="original" src="/sample/${current}/art" alt="${layoutNames[current]}">
-    <div class="sheet-actions"><a download="${layoutNames[current]}.${png}" href="/sample/${current}/art">下载原图</a>
-    <a download="${layoutNames[current]}.svg" href="/sample/${current}/svg">原始 SVG</a>
-    ${current<3?`<a download="${layoutNames[current]}.pdf" href="/sample/${current}/pdf">原版印刷 PDF</a>`:''}</div>`)
+  dialog('原版样例',`<img class="original" src="./sample/${current}/art" alt="${layoutNames[current]}">
+    <div class="sheet-actions"><a download="${layoutNames[current]}.${png}" href="./sample/${current}/art">下载原图</a>
+    <a download="${layoutNames[current]}.svg" href="./sample/${current}/svg">原始 SVG</a>
+    ${current<3?`<a download="${layoutNames[current]}.pdf" href="./sample/${current}/pdf">原版印刷 PDF</a>`:''}</div>`)
 }
 function editRows() {
   let list=clone(book.items)
@@ -242,7 +244,7 @@ function editCopy() {
   }
 }
 function importPhoto() {
-  dialog('使用门店照片',`<p class="note">照片只存到本店电脑。用竖版照片，避免重要内容被裁切。支持 JPG、PNG、WebP，最多 12 MB。</p>
+  dialog('使用门店照片',`<p class="note">${config.cloud?'照片保存在云端本浏览器的作品库。请勿上传客户或个人资料。':'照片只存到本店电脑。'}用竖版照片，避免重要内容被裁切。支持 JPG、PNG、WebP，最多 12 MB。</p>
     <label class="checkline"><input type="checkbox" id="rights">我有权使用这张实拍图，已获门店同意，画面不含人物</label>
     <input id="photoInput" type="file" accept="image/jpeg,image/png,image/webp">
     <button class="primary wide" id="applyPhoto">添加并使用</button>`)
@@ -364,7 +366,7 @@ async function library() {
   const works=await api('works')
   $('#library').innerHTML=`<div class="row"><h1>作品库</h1><button class="primary" id="new">${icon('plus')}从样例新建</button></div>`+
     (works.length?`<div class="collection">${works.map(w=>`<article class="work">
-      <button class="mini" data-open="${w.id}" aria-label="打开${esc(w.label)}">${render(w.preview,w.page,'/thumb/'+w.photo,w.origin,false,w.id)}</button>
+      <button class="mini" data-open="${w.id}" aria-label="打开${esc(w.label)}">${render(w.preview,w.page,'./thumb/'+w.photo,w.origin,false,w.id)}</button>
       <div><h3>${esc(w.label)}</h3><small>${w.created}</small>
       <div class="row"><button class="link" data-versions="${w.id}">版本 ${w.version}</button>
       <button class="tint" data-open="${w.id}">编辑</button></div></div></article>`).join('')}</div>`:
@@ -406,7 +408,7 @@ async function admin() {
   const stats=await api('admin')
   $('#admin').innerHTML=`<div class="row"><h1>管理后台</h1><button class="border" id="reload">${icon('refresh')}刷新</button></div>
     <div class="metrics">${['作品','保存版本','新增配图'].map((title,i)=>`<div class="box"><small>${title}</small><b>${stats.counts[i]}</b></div>`).join('')}</div>
-    <div class="box"><h3>服务状态</h3><p class="note"><b class="good">SQLite 已连接</b>　·　版本 ${esc(stats.version)}　·　${stats.lan?'已开启同网配对服务':'仅本机使用'}　·　${config.modelReady?(stats.busy?'正在生成':'赛事模型已配置'):'未配置赛事密钥'}</p>
+    <div class="box"><h3>服务状态</h3><p class="note"><b class="good">SQLite 已连接</b>　·　版本 ${esc(stats.version)}　·　${config.cloud?'云端演示 · 仅显示此浏览器的记录':stats.lan?'已开启同网配对服务':'仅本机使用'}　·　${config.modelReady?(stats.busy?'正在生成':'赛事模型已配置'):'未配置赛事密钥'}</p>
     <p>文案　${esc(config.textModel)}　　配图　${esc(config.imageModel)}</p></div>
     <div class="box"><h3>近期操作</h3>${stats.events.map(e=>`<div class="record"><span>${esc(e.created)}</span><b>${esc(e.action)}</b><span>${esc(e.result)}</span></div>`).join('')}</div>`
   $('#reload').onclick=()=>admin().catch(warn)
@@ -525,7 +527,7 @@ async function start() {
   $$('[data-icon]').forEach(n=>n.insertAdjacentHTML('afterbegin',icon(n.dataset.icon)))
   theme(localStorage.getItem('studio-theme')==='dark')
   $('#theme').onclick=()=>theme(!document.documentElement.classList.contains('dark'))
-  if(location.hash.length>1) {
+  if(location.pathname==='/' && location.hash.length>1) {
     const code=location.hash.slice(1)
     history.replaceState(null,'','/')
     await api('pair',{code})
